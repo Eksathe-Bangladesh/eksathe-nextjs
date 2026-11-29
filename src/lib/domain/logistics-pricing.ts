@@ -40,6 +40,82 @@ export function addBdtMoney(left: unknown, right: unknown): BdtMoney {
   });
 }
 
+export type BdtRoundingRule = "DOWN" | "HALF_UP" | "UP";
+
+function roundNonNegative(numerator: bigint, denominator: bigint, rule: BdtRoundingRule): bigint {
+  const quotient = numerator / denominator;
+  const remainder = numerator % denominator;
+  if (remainder === BigInt(0) || rule === "DOWN") return quotient;
+  if (rule === "UP" || (rule === "HALF_UP" && remainder * BigInt(2) >= denominator))
+    return quotient + BigInt(1);
+  return quotient;
+}
+
+function moneyFromPoisha(amount: bigint): BdtMoney {
+  if (amount < BigInt(0)) throw new Error("Invalid BDT arithmetic result");
+  const digits = amount.toString().padStart(3, "0");
+  return validateBdtMoney({
+    amount: `${digits.slice(0, -2)}.${digits.slice(-2)}`,
+    currency: LOGISTICS_CURRENCY,
+  });
+}
+
+function exactQuantityThousandths(input: unknown): bigint {
+  if (typeof input !== "string") throw new Error("Invalid exact pricing quantity");
+  const value = input.trim();
+  if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/.test(value))
+    throw new Error("Invalid exact pricing quantity");
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole) * BigInt(1000) + BigInt(fraction.padEnd(3, "0"));
+}
+
+/** Exact nonnegative BDT amount × exact decimal quantity, rounded to one poisha. */
+export function multiplyBdtMoneyByQuantity(
+  amount: unknown,
+  quantity: unknown,
+  rounding: BdtRoundingRule,
+): BdtMoney {
+  if (rounding !== "DOWN" && rounding !== "HALF_UP" && rounding !== "UP")
+    throw new Error("Invalid BDT rounding rule");
+  const money = validateBdtMoney(amount);
+  const scaledQuantity = exactQuantityThousandths(quantity);
+  const product = roundNonNegative(
+    BigInt(money.amount.replace(".", "")) * scaledQuantity,
+    BigInt(1000),
+    rounding,
+  );
+  return moneyFromPoisha(product);
+}
+
+/** Exact nonnegative BDT subtraction. Negative financial values are rejected. */
+export function subtractBdtMoney(left: unknown, right: unknown): BdtMoney {
+  const a = BigInt(validateBdtMoney(left).amount.replace(".", ""));
+  const b = BigInt(validateBdtMoney(right).amount.replace(".", ""));
+  if (b > a) throw new Error("Invalid BDT arithmetic result");
+  return moneyFromPoisha(a - b);
+}
+
+/** Percentage uses integer basis points; the approved caller supplies the rate. */
+export function calculateBdtPercentage(
+  amount: unknown,
+  basisPoints: unknown,
+  rounding: BdtRoundingRule,
+): BdtMoney {
+  if (
+    typeof basisPoints !== "string" ||
+    !/^(?:0|[1-9]\d{0,8})$/.test(basisPoints) ||
+    (rounding !== "DOWN" && rounding !== "HALF_UP" && rounding !== "UP")
+  )
+    throw new Error("Invalid BDT percentage policy");
+  const money = validateBdtMoney(amount);
+  const commission = roundNonNegative(
+    BigInt(money.amount.replace(".", "")) * BigInt(basisPoints),
+    BigInt(10000),
+    rounding,
+  );
+  return moneyFromPoisha(commission);
+}
+
 export function compareBdtMoney(left: unknown, right: unknown): -1 | 0 | 1 {
   const a = poisha(validateBdtMoney(left));
   const b = poisha(validateBdtMoney(right));
