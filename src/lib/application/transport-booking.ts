@@ -347,11 +347,10 @@ export function createTransportBookingService(deps: TransportDependencies) {
     state: TransportState | null,
     command: TransportCommand | null,
   ) {
-    const g = grantSchema.parse(
-      await deps.authorization.authorize(
-        structuredClone({ actor: who, operation, state, command }),
-      ),
-    );
+    const authInput = structuredClone({ actor: who, operation, state, command });
+    const grantResult = await deps.authorization.authorize(authInput);
+    const g = grantSchema.parse(grantResult);
+
     if (
       g.operation !== operation ||
       (state &&
@@ -367,8 +366,9 @@ export function createTransportBookingService(deps: TransportDependencies) {
           !state?.trip ||
           state.trip.driverId !== g.driverId ||
           (operation !== "read" && !operation.startsWith("trip."))))
-    )
+    ) {
       fail("TRANSPORT_UNAVAILABLE");
+    }
     return g;
   }
   async function load(bookingId: string, p: TransportPolicy) {

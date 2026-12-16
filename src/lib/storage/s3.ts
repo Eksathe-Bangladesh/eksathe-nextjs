@@ -61,11 +61,14 @@ export async function validateStoredObject(
   contentType: string,
   maxBytes: number,
   expectedBytes?: number,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted();
   const storage = storageConfiguration();
   if (!storage) throw new Error("Object storage is not configured.");
   const head = await storage.client.send(
     new HeadObjectCommand({ Bucket: storage.bucket, Key: key }),
+    { abortSignal: signal },
   );
   const size = head.ContentLength;
   if (
@@ -81,13 +84,26 @@ export async function validateStoredObject(
   }
 
   const response = await storage.client.send(
-    new GetObjectCommand({ Bucket: storage.bucket, Key: key, Range: "bytes=0-15" }),
+    new GetObjectCommand({
+      Bucket: storage.bucket,
+      Key: key,
+      Range: "bytes=0-15",
+      IfMatch: head.ETag,
+      VersionId: head.VersionId,
+    }),
+    { abortSignal: signal },
   );
   if (!response.Body) throw new Error("Uploaded file could not be read.");
   const bytes = await response.Body.transformToByteArray();
+  signal?.throwIfAborted();
   if (!matchesMagicBytes(bytes, contentType))
     throw new Error("Uploaded file contents do not match the declared type.");
-  return { sizeBytes: size, contentType };
+  return {
+    sizeBytes: size,
+    contentType,
+    etag: head.ETag ?? null,
+    versionId: head.VersionId ?? null,
+  };
 }
 
 function matchesMagicBytes(bytes: Uint8Array, contentType: string) {

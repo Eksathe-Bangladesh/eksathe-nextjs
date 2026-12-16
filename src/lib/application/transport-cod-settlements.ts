@@ -7,6 +7,7 @@ import {
   validateBdtMoney,
   type BdtMoney,
 } from "../domain/logistics-pricing";
+import { logError } from "../logging";
 
 const id = z
   .string()
@@ -236,8 +237,47 @@ function freeze<T>(v: T): T {
   }
   return v;
 }
-function fail(code = "FINANCIAL_OPERATION_UNAVAILABLE"): never {
-  throw new Error(code);
+type TransportCodSettlementErrorCode =
+  | "FINANCIAL_OPERATION_UNAVAILABLE"
+  | "INVALID_INPUT"
+  | "NOT_ALLOWED"
+  | "CONCURRENCY_CONFLICT"
+  | "IDEMPOTENCY_CONFLICT"
+  | "SETTLEMENT_INELIGIBLE"
+  | "DUPLICATE_COLLECTION"
+  | "INVALID_COMMISSION"
+  | "INVALID_SETTLEMENT_AMOUNT"
+  | "INVALID_DISCREPANCY";
+
+type TransportCodSettlementOperation =
+  | "record_collection"
+  | "prepare_settlement"
+  | "record_settlement"
+  | "reconcile_collection"
+  | "record_settlement_discrepancy"
+  | "reconcile_settlement"
+  | "get_collection"
+  | "get_settlement";
+
+class TransportCodSettlementFailure extends Error {
+  constructor(readonly code: TransportCodSettlementErrorCode) {
+    super(code);
+  }
+}
+
+function fail(code: TransportCodSettlementErrorCode = "FINANCIAL_OPERATION_UNAVAILABLE"): never {
+  throw new TransportCodSettlementFailure(code);
+}
+
+function failureResult(error: unknown, operation: TransportCodSettlementOperation) {
+  if (error instanceof TransportCodSettlementFailure)
+    return { ok: false as const, code: error.code };
+
+  logError(
+    `transport_cod_settlements.${operation}_failed`,
+    new Error("Unexpected dependency failure"),
+  );
+  return { ok: false as const, code: "FINANCIAL_OPERATION_UNAVAILABLE" as const };
 }
 function parseCollection(value: unknown): TransportCodCollection {
   const p = collectionSchema.safeParse(value);
@@ -861,11 +901,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             record.bookingId,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "record_collection");
       }
     },
     async prepareSettlement(input: unknown) {
@@ -1041,11 +1078,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             settlement.id,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "prepare_settlement");
       }
     },
     async recordSettlement(input: unknown) {
@@ -1169,11 +1203,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             settlement.id,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "record_settlement");
       }
     },
     async reconcileCollection(input: unknown) {
@@ -1271,11 +1302,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             current.bookingId,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "reconcile_collection");
       }
     },
     async recordSettlementDiscrepancy(input: unknown) {
@@ -1380,11 +1408,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             current.id,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "record_settlement_discrepancy");
       }
     },
     async reconcileSettlement(input: unknown) {
@@ -1489,11 +1514,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
             current.id,
           ),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "reconcile_settlement");
       }
     },
     async getCollection(collectionId: string) {
@@ -1506,11 +1528,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
           ok: true as const,
           collection: await project(collection, actor.kind, "READ_FINANCIAL", collection.bookingId),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "get_collection");
       }
     },
     async getSettlement(settlementId: string) {
@@ -1523,11 +1542,8 @@ export function createTransportCodSettlementService(deps: TransportCodSettlement
           ok: true as const,
           settlement: await project(settlement, actor.kind, "READ_FINANCIAL", settlement.id),
         };
-      } catch (e) {
-        return {
-          ok: false as const,
-          code: e instanceof Error ? e.message : "FINANCIAL_OPERATION_UNAVAILABLE",
-        };
+      } catch (error) {
+        return failureResult(error, "get_settlement");
       }
     },
   };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { subtractBdtMoney } from "../domain/logistics-pricing";
 import { createTransportCodSettlementService } from "./transport-cod-settlements";
 import type { TransportCodCollection, TransportSettlement } from "./transport-cod-settlements";
 
@@ -14,6 +15,8 @@ function harness(
   options: {
     collected?: string;
     denied?: string | null;
+    invalidGrant?: boolean;
+    actorFailure?: unknown;
     partial?: boolean;
     invalidCommission?: boolean;
     invalidSettlementPolicy?: boolean;
@@ -38,7 +41,10 @@ function harness(
     tamperSettlementLinkage?: boolean;
   } = {},
 ) {
-  let who: { id: string; kind: "DELIVERY_AGENT" | "FINANCE" | "CUSTOMER" | "PROVIDER" } = {
+  let who: {
+    id: string;
+    kind: "DELIVERY_AGENT" | "FINANCE" | "CUSTOMER" | "PROVIDER" | "OPERATIONS";
+  } = {
     id: "agent-1",
     kind: "DELIVERY_AGENT",
   };
@@ -48,23 +54,35 @@ function harness(
   const settlements = new Map<string, TransportSettlement>();
   const receipts = new Map<string, { payload: string; record: unknown }>();
   const service = createTransportCodSettlementService({
-    actor: async () => who,
+    actor: async () => {
+      if (options.actorFailure !== undefined) throw options.actorFailure;
+      return who;
+    },
     authorize: async ({ actor, action, resourceId }) =>
       options.denied === action
         ? { allowed: false }
-        : {
-            allowed: true,
-            actorId: actor.id,
-            action,
-            resourceId,
-            policyRevision:
-              action.includes("SETTLEMENT") ||
-              action === "PREPARE_SETTLEMENT" ||
-              resourceId.startsWith("settlement-")
-                ? "settlement-rev-1"
-                : "commission-rev-1",
-            authorizationRevision: "auth-rev-1",
-          },
+        : options.invalidGrant
+          ? {
+              allowed: true,
+              actorId: "different-actor",
+              action,
+              resourceId,
+              policyRevision: "commission-rev-1",
+              authorizationRevision: "auth-rev-1",
+            }
+          : {
+              allowed: true,
+              actorId: actor.id,
+              action,
+              resourceId,
+              policyRevision:
+                action.includes("SETTLEMENT") ||
+                action === "PREPARE_SETTLEMENT" ||
+                resourceId.startsWith("settlement-")
+                  ? "settlement-rev-1"
+                  : "commission-rev-1",
+              authorizationRevision: "auth-rev-1",
+            },
     linkage: {
       resolve: async ({ bookingId, deliveryConfirmationReference, actor }) => ({
         bookingId,
@@ -278,6 +296,9 @@ function harness(
     setActor: (actor: typeof who) => {
       who = actor;
     },
+    setUntrustedActor: (actor: unknown) => {
+      who = actor as typeof who;
+    },
     collected: options.collected ?? "100.00",
   };
 }
@@ -358,9 +379,11 @@ describe("transport COD and settlement foundation", () => {
   it("rejects untrusted actors, wrong-action grants, invalid links and non-BDT amounts", async () => {
     const h = harness();
     h.setActor({ id: "customer-1", kind: "CUSTOMER" });
-    expect((await collect(h)).ok).toBe(false);
+    expect(await collect(h)).toMatchObject({ ok: false, code: "NOT_ALLOWED" });
     const denied = harness({ denied: "RECORD_COD" });
-    expect((await collect(denied)).ok).toBe(false);
+    expect(await collect(denied)).toMatchObject({ ok: false, code: "NOT_ALLOWED" });
+    const invalidGrant = harness({ invalidGrant: true });
+    expect(await collect(invalidGrant)).toMatchObject({ ok: false, code: "NOT_ALLOWED" });
     const badAmount = await h.service.recordCollection({
       bookingId: "b",
       deliveryConfirmationReference: "d",
@@ -369,7 +392,7 @@ describe("transport COD and settlement foundation", () => {
       expectedVersion: 0,
       idempotencyKey: k1,
     });
-    expect(badAmount.ok).toBe(false);
+    expect(badAmount).toMatchObject({ ok: false, code: "INVALID_INPUT" });
   });
 
   it("fails closed when commission or settlement approval policies are missing or invalid", async () => {
@@ -730,5 +753,386 @@ describe("transport COD and settlement foundation", () => {
     const first = await h.service.recordSettlement(command);
     expect(await h.service.recordSettlement(command)).toEqual(first);
     expect(h.settlements.get(batch.settlement.id)?.history).toHaveLength(2);
+  });
+  it("enforces distinct safe projections for every supported financial audience", async () => {
+    const h = harness();
+    const collected = await collect(h);
+    if (!collected.ok) throw new Error("synthetic collection setup failed");
+
+    const cases = [
+      {
+        actor: { id: "customer-1", kind: "CUSTOMER" as const },
+        forbidden: [
+          "providerId",
+          "deliveryAgentId",
+          "commissionAmount",
+          "providerPayable",
+          "history",
+          "policyRevision",
+        ],
+      },
+      {
+        actor: { id: "provider-1", kind: "PROVIDER" as const },
+        forbidden: ["deliveryAgentId", "history", "policyRevision"],
+      },
+      {
+        actor: { id: "agent-1", kind: "DELIVERY_AGENT" as const },
+        forbidden: [
+          "providerId",
+          "commissionAmount",
+          "providerPayable",
+          "history",
+          "policyRevision",
+        ],
+      },
+      {
+        actor: { id: "finance-1", kind: "FINANCE" as const },
+        forbidden: [],
+      },
+      {
+        actor: { id: "operations-1", kind: "OPERATIONS" as const },
+        forbidden: ["deliveryAgentId", "commissionAmount", "providerPayable", "policyRevision"],
+      },
+    ];
+
+    for (const { actor, forbidden } of cases) {
+      h.setActor(actor);
+      const result = await h.service.getCollection(collected.collection.id);
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      const fields = Object.keys(result.collection);
+      expect(fields).toContain("id");
+      for (const field of forbidden) expect(fields).not.toContain(field);
+    }
+
+    h.setUntrustedActor({ id: "warehouse-1", kind: "WAREHOUSE" });
+    expect(await h.service.getCollection(collected.collection.id)).toMatchObject({
+      ok: false,
+      code: "FINANCIAL_OPERATION_UNAVAILABLE",
+    });
+  });
+});
+
+describe("COD dependency error disclosure", () => {
+  it("normalizes unexpected errors and logs only safe operation diagnostics", async () => {
+    const privateDetails =
+      "PRIVATE_BDT_MARKER 9876.54 rawPayload={token:private-token,receipt:private-receipt}";
+    const privateStack = `Error: ${privateDetails}\n    at privateDependency (private.ts:1:1)`;
+    const dependencyError = new Error(privateDetails);
+    dependencyError.stack = privateStack;
+    const h = harness({ actorFailure: dependencyError });
+    const originalConsoleError = console.error;
+    const logEntries: string[] = [];
+    console.error = (...values: unknown[]) => logEntries.push(values.join(" "));
+
+    try {
+      const results = await Promise.all([
+        h.service.recordCollection({
+          bookingId: "booking-1",
+          deliveryConfirmationReference: "delivery-booking-1",
+          collectionReference: "collection-booking-1",
+          collectedAmount: m("100.00"),
+          expectedVersion: 0,
+          idempotencyKey: k1,
+        }),
+        h.service.prepareSettlement({
+          providerId: "provider-1",
+          transactionReferences: ["collection-1"],
+          expectedVersion: 0,
+          idempotencyKey: k2,
+        }),
+        h.service.recordSettlement({
+          settlementId: "settlement-1",
+          amount: m("10.00"),
+          outcome: "SUCCESS",
+          externalReference: "settlement-reference",
+          reason: "Settlement recorded",
+          expectedVersion: 1,
+          idempotencyKey: k3,
+        }),
+        h.service.reconcileCollection({
+          collectionId: "collection-1",
+          expectedVersion: 1,
+          correctionReference: "correction-reference",
+          correctionAmount: m("10.00"),
+          reason: "Correction recorded",
+          idempotencyKey: k4,
+        }),
+        h.service.recordSettlementDiscrepancy({
+          settlementId: "settlement-1",
+          expectedAmount: m("10.00"),
+          observedAmount: m("9.00"),
+          externalReference: "reconciliation-reference",
+          reason: "Discrepancy recorded",
+          expectedVersion: 1,
+          idempotencyKey: "synthetic-cod-idempotency-005",
+        }),
+        h.service.reconcileSettlement({
+          settlementId: "settlement-1",
+          expectedVersion: 1,
+          correctionReference: "settlement-correction",
+          correctionAmount: m("1.00"),
+          reason: "Settlement corrected",
+          idempotencyKey: "synthetic-cod-idempotency-006",
+        }),
+        h.service.getCollection("collection-1"),
+        h.service.getSettlement("settlement-1"),
+      ]);
+
+      expect(results).toHaveLength(8);
+      for (const result of results)
+        expect(result).toEqual({
+          ok: false,
+          code: "FINANCIAL_OPERATION_UNAVAILABLE",
+        });
+
+      const publicResults = JSON.stringify(results);
+      const logs = logEntries.join("\n");
+      for (const sensitiveValue of [
+        privateDetails,
+        privateStack,
+        "PRIVATE_BDT_MARKER",
+        "private-token",
+      ])
+        expect(publicResults).not.toContain(sensitiveValue);
+      for (const sensitiveValue of [
+        privateDetails,
+        privateStack,
+        "PRIVATE_BDT_MARKER",
+        "private-token",
+      ])
+        expect(logs).not.toContain(sensitiveValue);
+      for (const operation of [
+        "record_collection",
+        "prepare_settlement",
+        "record_settlement",
+        "reconcile_collection",
+        "record_settlement_discrepancy",
+        "reconcile_settlement",
+        "get_collection",
+        "get_settlement",
+      ])
+        expect(logs).toContain(`transport_cod_settlements.${operation}_failed`);
+    } finally {
+      console.error = originalConsoleError;
+    }
+  });
+
+  it("does not trust dependency messages that imitate a public error code", async () => {
+    const h = harness({ actorFailure: new Error("NOT_ALLOWED") });
+
+    expect(await h.service.getCollection("collection-1")).toEqual({
+      ok: false,
+      code: "FINANCIAL_OPERATION_UNAVAILABLE",
+    });
+  });
+});
+
+describe("financial retry closure", () => {
+  it("replays a partial payout without duplicating money or history and rejects conflicting retries", async () => {
+    const options = { partial: true, denied: null as string | null };
+    const h = harness(options);
+    const c = await collect(h);
+    if (!c.ok) throw new Error("collection setup failed");
+    const originalCollection = structuredClone(h.collections.get(c.collection.id)!);
+    h.setActor({ id: "finance-1", kind: "FINANCE" });
+    const batch = await h.service.prepareSettlement({
+      providerId: "provider-1",
+      transactionReferences: [c.collection.id],
+      expectedVersion: 0,
+      idempotencyKey: k2,
+    });
+    if (!batch.ok) throw new Error("settlement setup failed");
+    const original = h.settlements.get(batch.settlement.id)!;
+    const originalSnapshot = structuredClone(original);
+    const command = {
+      settlementId: original.id,
+      amount: m("25.25"),
+      outcome: "SUCCESS" as const,
+      externalReference: "partial-retry-reference",
+      reason: "Approved installment",
+      expectedVersion: 1,
+      idempotencyKey: k3,
+    };
+    const first = await h.service.recordSettlement(command);
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error(first.code);
+    const afterFirst = structuredClone(h.settlements.get(original.id)!);
+
+    // Recover a committed instruction with its original key and version after a lost response.
+    expect(await h.service.recordSettlement(command)).toEqual(first);
+    for (const change of [
+      { amount: m("25.26") },
+      { externalReference: "different-payout-reference" },
+      { reason: "Changed instruction" },
+    ]) {
+      expect(await h.service.recordSettlement({ ...command, ...change })).toMatchObject({
+        ok: false,
+        code: "IDEMPOTENCY_CONFLICT",
+      });
+    }
+    expect(await h.service.recordSettlement({ ...command, idempotencyKey: k4 })).toMatchObject({
+      ok: false,
+      code: "CONCURRENCY_CONFLICT",
+    });
+    expect(
+      await h.service.prepareSettlement({
+        providerId: "provider-1",
+        transactionReferences: [c.collection.id],
+        expectedVersion: 0,
+        idempotencyKey: k4,
+      }),
+    ).toMatchObject({ ok: false, code: "CONCURRENCY_CONFLICT" });
+
+    const stored = h.settlements.get(original.id)!;
+    expect(stored).toEqual(afterFirst);
+    expect(h.settlements.size).toBe(1);
+    expect(stored).toMatchObject({
+      amount: m("90.00"),
+      amountSettled: m("25.25"),
+      status: "PARTIAL",
+      version: 2,
+      bookingIds: ["booking-1"],
+      transactionReferences: [c.collection.id],
+      collectionLinks: [
+        {
+          transactionReference: c.collection.id,
+          bookingId: "booking-1",
+          providerId: "provider-1",
+          deliveryAgentId: "agent-1",
+          deliveryConfirmationReference: "delivery-booking-1",
+          collectionReference: "collection-booking-1",
+        },
+      ],
+    });
+    expect(subtractBdtMoney(stored.amount, stored.amountSettled)).toEqual(m("64.75"));
+    expect(stored.history).toEqual([
+      ...originalSnapshot.history,
+      {
+        sequence: 2,
+        action: "SETTLEMENT_RECORDED",
+        actorId: "finance-1",
+        at: ts,
+        reason: command.reason,
+        reference: command.externalReference,
+        version: 2,
+        financialStatus: "PARTIAL",
+        amountDelta: command.amount,
+      },
+    ]);
+    expect(original).toEqual(originalSnapshot);
+    expect(h.collections.get(c.collection.id)).toEqual(originalCollection);
+    expect(Object.isFrozen(original.amount)).toBe(true);
+    expect(Object.isFrozen(original.history)).toBe(true);
+
+    options.denied = "RECORD_SETTLEMENT";
+    expect(await h.service.recordSettlement(command)).toMatchObject({
+      ok: false,
+      code: "NOT_ALLOWED",
+    });
+    h.setActor({ id: "customer-1", kind: "CUSTOMER" });
+    expect(
+      await h.service.recordSettlement({ ...command, expectedVersion: 2, idempotencyKey: k4 }),
+    ).toMatchObject({ ok: false, code: "NOT_ALLOWED" });
+    expect(h.settlements.get(original.id)).toEqual(afterFirst);
+  });
+
+  it("replays a COD correction once, rejects conflicting retries and preserves its source snapshot", async () => {
+    const options = { collected: "80.00", denied: null as string | null };
+    const h = harness(options);
+    const c = await collect(h);
+    if (!c.ok) throw new Error("collection setup failed");
+    const original = h.collections.get(c.collection.id)!;
+    const originalSnapshot = structuredClone(original);
+    h.setActor({ id: "finance-1", kind: "FINANCE" });
+    const command = {
+      collectionId: c.collection.id,
+      correctionReference: "cod-retry-correction",
+      correctionAmount: m("20.00"),
+      reason: "Receipt reviewed",
+      expectedVersion: 1,
+      idempotencyKey: k2,
+    };
+    const first = await h.service.reconcileCollection(command);
+    expect(first.ok).toBe(true);
+    if (!first.ok) throw new Error(first.code);
+    const afterFirst = structuredClone(h.collections.get(original.id)!);
+
+    expect(await h.service.reconcileCollection(command)).toEqual(first);
+    for (const change of [
+      { correctionAmount: m("19.99") },
+      { correctionReference: "different-correction" },
+      { reason: "Changed correction" },
+    ]) {
+      expect(await h.service.reconcileCollection({ ...command, ...change })).toMatchObject({
+        ok: false,
+        code: "IDEMPOTENCY_CONFLICT",
+      });
+    }
+    expect(await h.service.reconcileCollection({ ...command, idempotencyKey: k3 })).toMatchObject({
+      ok: false,
+      code: "CONCURRENCY_CONFLICT",
+    });
+
+    const stored = h.collections.get(original.id)!;
+    expect(stored).toEqual(afterFirst);
+    expect(h.collections.size).toBe(1);
+    if (!originalSnapshot.discrepancy) throw new Error("discrepancy setup failed");
+    expect(stored).toEqual({
+      ...originalSnapshot,
+      version: 2,
+      discrepancy: {
+        ...originalSnapshot.discrepancy,
+        correctionReference: command.correctionReference,
+        correctionAmount: command.correctionAmount,
+        corrections: [
+          {
+            reference: command.correctionReference,
+            amount: command.correctionAmount,
+            reason: command.reason,
+            actorId: "finance-1",
+            at: ts,
+          },
+        ],
+      },
+      history: [
+        ...originalSnapshot.history,
+        {
+          sequence: 2,
+          action: "COD_RECONCILED",
+          actorId: "finance-1",
+          at: ts,
+          reason: command.reason,
+          reference: command.correctionReference,
+          version: 2,
+          financialStatus: "PARTIAL",
+          amountDelta: null,
+        },
+      ],
+    });
+    expect(stored).toMatchObject({
+      id: c.collection.id,
+      bookingId: "booking-1",
+      deliveryConfirmationReference: "delivery-booking-1",
+      collectionReference: "collection-booking-1",
+      expectedAmount: m("100.00"),
+      collectedAmount: m("80.00"),
+      commissionAmount: m("10.00"),
+      providerPayable: m("70.00"),
+    });
+    expect(original).toEqual(originalSnapshot);
+    expect(Object.isFrozen(original.collectedAmount)).toBe(true);
+    expect(Object.isFrozen(original.history)).toBe(true);
+
+    options.denied = "RECONCILE_COD";
+    expect(await h.service.reconcileCollection(command)).toMatchObject({
+      ok: false,
+      code: "NOT_ALLOWED",
+    });
+    h.setActor({ id: "customer-1", kind: "CUSTOMER" });
+    expect(
+      await h.service.reconcileCollection({ ...command, expectedVersion: 2, idempotencyKey: k3 }),
+    ).toMatchObject({ ok: false, code: "NOT_ALLOWED" });
+    expect(h.collections.get(original.id)).toEqual(afterFirst);
   });
 });

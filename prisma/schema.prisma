@@ -13,6 +13,9 @@ datasource db {
 }
 
 model User {
+ transportPayments TransportPaymentRecord[] @relation("TransportPaymentCustomer")
+ transportCodPurchases TransportCodCollectionRecord[] @relation("TransportCodCustomer")
+ transportCodCollections TransportCodCollectionRecord[] @relation("TransportCodCollector")
   id                               String                            @id
   name                             String
   email                            String
@@ -47,16 +50,24 @@ model User {
   verificationReviews              ProviderVerificationReview[]      @relation("VerificationReviewActor")
   verificationApplicationsReviewed ProviderVerificationApplication[] @relation("VerificationApplicationReviewer")
   verificationDocumentsReviewed    ProviderVerificationDocument[]    @relation("VerificationDocumentReviewer")
-  commerceSeller            CommerceSeller?
-  commerceAddresses         CommerceAddress[]
-  commerceCartItems         CommerceCartItem[]
-  commerceWishlistItems     CommerceWishlistItem[]
-  commerceOrders            CommerceOrder[]            @relation("CommerceOrderBuyer")
-  commerceWholesaleRequests CommerceWholesaleRequest[]
-  commerceMessages          CommerceMessage[]
-  commerceReviews           CommerceReview[]
-  commerceCouponUses        CommerceCouponUse[]
-  commerceConversations     CommerceConversation[]
+  commerceSeller                   CommerceSeller?
+  commerceAddresses                CommerceAddress[]
+  commerceCartItems                CommerceCartItem[]
+  commerceWishlistItems            CommerceWishlistItem[]
+  commerceOrders                   CommerceOrder[]                   @relation("CommerceOrderBuyer")
+  commerceWholesaleRequests        CommerceWholesaleRequest[]
+  commerceMessages                 CommerceMessage[]
+  commerceReviews                  CommerceReview[]
+  commerceCouponUses               CommerceCouponUse[]
+  commerceConversations            CommerceConversation[]
+  transportBookings                TransportBookingRecord[]
+  transportNotificationIntents     TransportNotificationIntent[] @relation("TransportNotificationRecipient")
+  transportQuotes                  TransportQuoteRecord[]
+  goodsComplaints                  TransportGoodsComplaint[]
+  transportDriverAssociations      TransportDriverAssociation[]
+  transportEvidence                TransportEvidence[]               @relation("TransportEvidenceSubmitter")
+  transportEvidenceCustomer        TransportEvidence[]               @relation("TransportEvidenceCustomer")
+  transportTrackingEvents          TransportTrackingEvent[]
 
   @@unique([email])
   @@map("user")
@@ -262,17 +273,17 @@ enum StaffPermission {
 }
 
 model ServiceDefinition {
-  id            Int                            @id @default(autoincrement())
-  slug          String                         @unique
-  category      String
-  icon          String                         @default("🌱")
-  isActive      Boolean                        @default(true) @map("is_active")
-  formVersion   Int                            @default(1) @map("form_version")
-  sectorSlug    String                         @default("agriculture-labor") @map("sector_slug")
-  createdAt     DateTime                       @default(now()) @map("created_at")
-  sector        Sector                         @relation(fields: [sectorSlug], references: [slug])
-  requests      ServiceRequest[]
-  translations  ServiceDefinitionTranslation[]
+  id           Int                            @id @default(autoincrement())
+  slug         String                         @unique
+  category     String
+  icon         String                         @default("🌱")
+  isActive     Boolean                        @default(true) @map("is_active")
+  formVersion  Int                            @default(1) @map("form_version")
+  sectorSlug   String                         @default("agriculture-labor") @map("sector_slug")
+  createdAt    DateTime                       @default(now()) @map("created_at")
+  sector       Sector                         @relation(fields: [sectorSlug], references: [slug])
+  requests     ServiceRequest[]
+  translations ServiceDefinitionTranslation[]
 
   @@map("panels")
 }
@@ -443,26 +454,38 @@ model SectorTranslation {
 }
 
 model ProviderProfile {
-  id                       String                            @id @default(cuid())
-  userId                   String                            @unique @map("user_id")
-  district                 String
-  upazila                  String?
-  profileImageKey          String?                           @map("profile_image_key")
-  coverImageKey            String?                           @map("cover_image_key")
-  status                   ProviderStatus                    @default(PENDING)
-  reviewedAt               DateTime?                         @map("reviewed_at")
-  reviewedById             String?                           @map("reviewed_by_id")
-  createdAt                DateTime                          @default(now()) @map("created_at")
-  updatedAt                DateTime                          @updatedAt @map("updated_at")
-  user                     User                              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  capabilities             ProviderCapability[]
-  listings                 MarketplaceListing[]
-  requests                 MarketplaceRequest[]
-  orders                   Order[]
-  reviews                  Review[]
-  milestones               ProjectMilestone[]                @relation("MilestoneProvider")
-  translations             ProviderProfileTranslation[]
-  verificationApplications ProviderVerificationApplication[]
+ transportPayments TransportPaymentRecord[]
+ transportCodCollections TransportCodCollectionRecord[]
+ transportSettlements TransportProviderSettlement[]
+ transportFinanceLedger TransportFinanceLedger[]
+  id                           String                            @id @default(cuid())
+  userId                       String                            @unique @map("user_id")
+  district                     String
+  upazila                      String?
+  profileImageKey              String?                           @map("profile_image_key")
+  coverImageKey                String?                           @map("cover_image_key")
+  status                       ProviderStatus                    @default(PENDING)
+  reviewedAt                   DateTime?                         @map("reviewed_at")
+  reviewedById                 String?                           @map("reviewed_by_id")
+  createdAt                    DateTime                          @default(now()) @map("created_at")
+  updatedAt                    DateTime                          @updatedAt @map("updated_at")
+  user                         User                              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  capabilities                 ProviderCapability[]
+  listings                     MarketplaceListing[]
+  requests                     MarketplaceRequest[]
+  orders                       Order[]
+  transportFleetRecords        TransportFleetRecord[]
+  transportBookings            TransportBookingRecord[]
+  transportQuotes              TransportQuoteRecord[]
+  transportDriverAssociations  TransportDriverAssociation[]
+  transportServiceAreas        TransportServiceArea[]
+  transportVehicleServiceAreas TransportVehicleServiceArea[]
+  transportEvidence            TransportEvidence[]
+  transportTrackingEvents      TransportTrackingEvent[]
+  reviews                      Review[]
+  milestones                   ProjectMilestone[]                @relation("MilestoneProvider")
+  translations                 ProviderProfileTranslation[]
+  verificationApplications     ProviderVerificationApplication[]
 
   @@index([status])
   @@index([district])
@@ -496,6 +519,617 @@ model ProviderCapability {
   @@unique([providerId, sectorSlug, kind])
   @@index([sectorSlug, status])
   @@map("provider_capabilities")
+}
+
+enum TransportFleetKind {
+  VEHICLE
+  DRIVER
+
+  @@map("transport_fleet_kind")
+}
+
+model TransportFleetRecord {
+  id                  String                        @id
+  kind                TransportFleetKind
+  providerId          String                        @map("provider_id")
+  registrationNumber  String?                       @unique @map("registration_number")
+  version             Int
+  data                Json
+  createdAt           DateTime                      @default(now()) @map("created_at")
+  updatedAt           DateTime                      @updatedAt @map("updated_at")
+  provider            ProviderProfile               @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  audits              TransportFleetAudit[]
+  driverAssociations  TransportDriverAssociation[]
+  vehicleServiceAreas TransportVehicleServiceArea[]
+  evidence            TransportEvidence[]
+
+  @@unique([providerId, id])
+  @@index([providerId, kind, updatedAt])
+  @@map("transport_fleet_records")
+}
+
+model TransportFleetAudit {
+  id                    String               @id @default(cuid())
+  recordId              String               @map("record_id")
+  kind                  TransportFleetKind
+  providerId            String               @map("provider_id")
+  action                String
+  previousVersion       Int                  @map("previous_version")
+  version               Int
+  actorKind             String               @map("actor_kind")
+  actorId               String               @map("actor_id")
+  authorizationRevision String               @map("authorization_revision")
+  policyVersion         String               @map("policy_version")
+  recordSnapshot        Json                 @map("record_snapshot")
+  recordedAt            DateTime             @map("recorded_at")
+  record                TransportFleetRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+
+  @@unique([recordId, version])
+  @@index([providerId, kind, recordedAt])
+  @@map("transport_fleet_audits")
+}
+
+model TransportFleetReceipt {
+  id               String   @id @default(cuid())
+  actorKind        String   @map("actor_kind")
+  actorId          String   @map("actor_id")
+  providerId       String   @map("provider_id")
+  operation        String
+  idempotencyKey   String   @map("idempotency_key")
+  canonicalRequest Json     @map("canonical_request")
+  result           Json
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([actorKind, actorId, providerId, operation, idempotencyKey])
+  @@map("transport_fleet_receipts")
+}
+
+enum TransportDriverAssociationStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+
+  @@map("transport_driver_association_status")
+}
+
+model TransportDriverAssociation {
+  id             String                              @id
+  providerId     String                              @map("provider_id")
+  userId         String                              @map("user_id")
+  driverRecordId String                              @map("driver_record_id")
+  status         TransportDriverAssociationStatus
+  version        Int
+  activeAt       DateTime?                           @map("active_at")
+  revokedAt      DateTime?                           @map("revoked_at")
+  createdAt      DateTime                            @default(now()) @map("created_at")
+  updatedAt      DateTime                            @updatedAt @map("updated_at")
+  provider       ProviderProfile                     @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  user           User                                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  driverRecord   TransportFleetRecord                @relation(fields: [driverRecordId], references: [id], onDelete: Restrict)
+  audits         TransportDriverAssociationAudit[]
+  receipts       TransportDriverAssociationReceipt[]
+
+  @@unique([providerId, driverRecordId])
+  @@unique([providerId, userId])
+  @@unique([userId])
+  @@index([providerId, status, updatedAt])
+  @@map("transport_driver_associations")
+}
+
+model TransportDriverAssociationAudit {
+  id                    String                            @id @default(cuid())
+  associationId         String                            @map("association_id")
+  sequence              Int
+  action                String
+  previousStatus        TransportDriverAssociationStatus? @map("previous_status")
+  resultingStatus       TransportDriverAssociationStatus  @map("resulting_status")
+  previousVersion       Int                               @map("previous_version")
+  version               Int
+  actorKind             String                            @map("actor_kind")
+  actorId               String                            @map("actor_id")
+  authorizationRevision String                            @map("authorization_revision")
+  policyVersion         String                            @map("policy_version")
+  reason                String?
+  recordedAt            DateTime                          @map("recorded_at")
+  association           TransportDriverAssociation        @relation(fields: [associationId], references: [id], onDelete: Restrict)
+
+  @@unique([associationId, sequence])
+  @@index([associationId, recordedAt])
+  @@map("transport_driver_association_audits")
+}
+
+model TransportDriverAssociationReceipt {
+  id               String                     @id @default(cuid())
+  actorKind        String                     @map("actor_kind")
+  actorId          String                     @map("actor_id")
+  providerId       String                     @map("provider_id")
+  operation        String
+  idempotencyKey   String                     @map("idempotency_key")
+  canonicalRequest String                     @map("canonical_request") @db.Text
+  result           Json
+  createdAt        DateTime                   @default(now()) @map("created_at")
+  association      TransportDriverAssociation @relation(fields: [associationId], references: [id], onDelete: Restrict)
+  associationId    String                     @map("association_id")
+
+  @@unique([actorKind, actorId, providerId, operation, idempotencyKey])
+  @@index([associationId, operation, createdAt])
+  @@map("transport_driver_association_receipts")
+}
+
+model TransportServiceArea {
+  id         String                      @id
+  providerId String                      @map("provider_id")
+  district   String
+  upazila    String?
+  active     Boolean
+  version    Int
+  createdAt  DateTime                    @default(now()) @map("created_at")
+  updatedAt  DateTime                    @updatedAt @map("updated_at")
+  provider   ProviderProfile             @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  audits     TransportServiceAreaAudit[]
+
+  @@unique([providerId, district, upazila])
+  @@index([providerId, active, district])
+  @@map("transport_service_areas")
+}
+
+model TransportServiceAreaAudit {
+  id                    String               @id @default(cuid())
+  serviceAreaId         String               @map("service_area_id")
+  sequence              Int
+  action                String
+  previousActive        Boolean              @map("previous_active")
+  resultingActive       Boolean              @map("resulting_active")
+  previousVersion       Int                  @map("previous_version")
+  version               Int
+  actorKind             String               @map("actor_kind")
+  actorId               String               @map("actor_id")
+  authorizationRevision String               @map("authorization_revision")
+  policyVersion         String               @map("policy_version")
+  recordedAt            DateTime             @map("recorded_at")
+  serviceArea           TransportServiceArea @relation(fields: [serviceAreaId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceAreaId, sequence])
+  @@index([serviceAreaId, recordedAt])
+  @@map("transport_service_area_audits")
+}
+
+model TransportVehicleServiceArea {
+  id         String                             @id
+  providerId String                             @map("provider_id")
+  vehicleId  String                             @map("vehicle_id")
+  district   String
+  upazila    String?
+  active     Boolean
+  version    Int
+  createdAt  DateTime                           @default(now()) @map("created_at")
+  updatedAt  DateTime                           @updatedAt @map("updated_at")
+  provider   ProviderProfile                    @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  vehicle    TransportFleetRecord               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  audits     TransportVehicleServiceAreaAudit[]
+
+  @@unique([providerId, vehicleId, district, upazila])
+  @@index([providerId, vehicleId, active, district])
+  @@map("transport_vehicle_service_areas")
+}
+
+model TransportVehicleServiceAreaAudit {
+  id                    String                      @id @default(cuid())
+  serviceAreaId         String                      @map("service_area_id")
+  sequence              Int
+  action                String
+  previousActive        Boolean                     @map("previous_active")
+  resultingActive       Boolean                     @map("resulting_active")
+  previousVersion       Int                         @map("previous_version")
+  version               Int
+  actorKind             String                      @map("actor_kind")
+  actorId               String                      @map("actor_id")
+  authorizationRevision String                      @map("authorization_revision")
+  policyVersion         String                      @map("policy_version")
+  recordedAt            DateTime                    @map("recorded_at")
+  serviceArea           TransportVehicleServiceArea @relation(fields: [serviceAreaId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceAreaId, sequence])
+  @@index([serviceAreaId, recordedAt])
+  @@map("transport_vehicle_service_area_audits")
+}
+
+model TransportBookingRecord {
+ financeLedger TransportFinanceLedger[]
+ paymentRecord TransportPaymentRecord?
+ codCollection TransportCodCollectionRecord?
+  id                 String                       @id
+  reference          String                       @unique
+  customerId         String                       @map("customer_id")
+  providerId         String                       @map("provider_id")
+  listingId          String                       @map("listing_id")
+  requestId          String?                      @map("request_id")
+  version            Int
+  status             String
+  journey            Json
+  price              Json?
+  reservation        Json?
+  trip               Json?
+  createdAt          DateTime                     @default(now()) @map("created_at")
+  updatedAt          DateTime                     @updatedAt @map("updated_at")
+  customer           User                         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  provider           ProviderProfile              @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  audits             TransportBookingAudit[]
+  reservations       TransportReservation[]
+  trips              TransportTrip[]
+  quotes             TransportQuoteRecord[]
+  evidence           TransportEvidence[]
+  trackingEvents     TransportTrackingEvent[]
+  warehouseHandovers TransportWarehouseHandover[]
+
+  @@index([customerId, status, updatedAt])
+  @@index([providerId, status, updatedAt])
+  @@map("transport_booking_records")
+}
+
+model TransportBookingAudit {
+  id                    String                 @id @default(cuid())
+  bookingId             String                 @map("booking_id")
+  sequence              Int
+  action                String
+  previousStatus        String?                @map("previous_status")
+  resultingStatus       String                 @map("resulting_status")
+  tripPreviousStatus    String?                @map("trip_previous_status")
+  tripResultingStatus   String?                @map("trip_resulting_status")
+  actorKind             String                 @map("actor_kind")
+  actorId               String                 @map("actor_id")
+  authorizationRevision String                 @map("authorization_revision")
+  policyVersion         String                 @map("policy_version")
+  reservationId         String?                @map("reservation_id")
+  vehicleId             String?                @map("vehicle_id")
+  driverId              String?                @map("driver_id")
+  reason                String?
+  recordedAt            DateTime               @map("recorded_at")
+  booking               TransportBookingRecord @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, sequence])
+  @@index([bookingId, recordedAt])
+  @@map("transport_booking_audits")
+}
+
+model TransportBookingReceipt {
+  id               String   @id @default(cuid())
+  actorKind        String   @map("actor_kind")
+  actorId          String   @map("actor_id")
+  operation        String
+  idempotencyKey   String   @map("idempotency_key")
+  canonicalRequest Json     @map("canonical_request")
+  result           Json
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([actorKind, actorId, operation, idempotencyKey])
+  @@map("transport_booking_receipts")
+}
+
+model TransportReservation {
+  id         String                 @id
+  bookingId  String                 @map("booking_id")
+  vehicleId  String                 @map("vehicle_id")
+  driverId   String                 @map("driver_id")
+  startsAt   DateTime               @map("starts_at")
+  endsAt     DateTime               @map("ends_at")
+  expiresAt  DateTime               @map("expires_at")
+  releasedAt DateTime?              @map("released_at")
+  createdAt  DateTime               @default(now()) @map("created_at")
+  booking    TransportBookingRecord @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId])
+  @@index([vehicleId, startsAt, endsAt, releasedAt])
+  @@index([driverId, startsAt, endsAt, releasedAt])
+  @@map("transport_reservations")
+}
+
+model TransportTrip {
+ codCollections TransportCodCollectionRecord[]
+  id                 String                       @id
+  bookingId          String                       @unique @map("booking_id")
+  reservationId      String                       @unique @map("reservation_id")
+  vehicleId          String                       @map("vehicle_id")
+  driverId           String                       @map("driver_id")
+  status             String
+  version            Int
+  createdAt          DateTime                     @default(now()) @map("created_at")
+  updatedAt          DateTime                     @updatedAt @map("updated_at")
+  booking            TransportBookingRecord       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  evidence           TransportEvidence[]
+  trackingEvents     TransportTrackingEvent[]
+  trackingReceipts   TransportTrackingReceipt[]   @relation("trackingReceiptTrip")
+  warehouseHandovers TransportWarehouseHandover[]
+
+  @@index([driverId, status])
+  @@index([vehicleId, status])
+  @@map("transport_trips")
+}
+
+enum TransportEvidenceKind {
+  PICKUP
+  OTP
+  SIGNATURE
+  PHOTO
+  CONFIRMATION
+
+  @@map("transport_evidence_kind")
+}
+
+enum TransportEvidenceStatus {
+  PENDING
+  VERIFIED
+  CONSUMED
+  REVOKED
+  EXPIRED
+
+  @@map("transport_evidence_status")
+}
+
+model TransportEvidence {
+  id                 String                     @id
+  bookingId          String                     @map("booking_id")
+  tripId             String                     @map("trip_id")
+  providerId         String                     @map("provider_id")
+  driverRecordId     String?                    @map("driver_record_id")
+  customerId         String                     @map("customer_id")
+  submitterId        String                     @map("submitter_id")
+  kind               TransportEvidenceKind
+  status             TransportEvidenceStatus
+  ownershipReference String                     @map("ownership_reference")
+  storageKey         String?                    @unique @map("storage_key")
+  storageContentType String?                    @map("storage_content_type")
+  storageSizeBytes   Int?                       @map("storage_size_bytes")
+  storageETag        String?                    @map("storage_etag")
+  storageVersionId   String?                    @map("storage_version_id")
+  otpHash            String?                    @map("otp_hash")
+  expiresAt          DateTime?                  @map("expires_at")
+  retryCount         Int                        @default(0) @map("retry_count")
+  maxRetries         Int                        @default(0) @map("max_retries")
+  verifiedAt         DateTime?                  @map("verified_at")
+  consumedAt         DateTime?                  @map("consumed_at")
+  consumedPurpose    String?                    @map("consumed_purpose")
+  version            Int
+  createdAt          DateTime                   @default(now()) @map("created_at")
+  updatedAt          DateTime                   @updatedAt @map("updated_at")
+  booking            TransportBookingRecord     @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  trip               TransportTrip              @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  provider           ProviderProfile            @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  driverRecord       TransportFleetRecord?      @relation(fields: [driverRecordId], references: [id], onDelete: Restrict)
+  customer           User                       @relation("TransportEvidenceCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  submitter          User                       @relation("TransportEvidenceSubmitter", fields: [submitterId], references: [id], onDelete: Restrict)
+  audits             TransportEvidenceAudit[]
+  receipts           TransportEvidenceReceipt[]
+  otpVerification    TransportOtpVerification?
+
+  @@unique([bookingId, kind, ownershipReference])
+  @@index([tripId, status, createdAt])
+  @@index([providerId, status, createdAt])
+  @@index([customerId, status, createdAt])
+  @@index([submitterId, status, createdAt])
+  @@map("transport_evidence")
+}
+
+model TransportOtpVerification {
+  id             String            @id
+  evidenceId     String            @unique @map("evidence_id")
+  bookingId      String            @map("booking_id")
+  tripId         String            @map("trip_id")
+  receiverId     String            @map("receiver_id")
+  expiresAt      DateTime          @map("expires_at")
+  revokedAt      DateTime?         @map("revoked_at")
+  consumedAt     DateTime?         @map("consumed_at")
+  consumptionKey String?           @map("consumption_key")
+  createdAt      DateTime          @default(now()) @map("created_at")
+  evidence       TransportEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, tripId, receiverId])
+  @@map("transport_otp_verifications")
+}
+
+model TransportEvidenceAudit {
+  id                    String                   @id @default(cuid())
+  evidenceId            String                   @map("evidence_id")
+  sequence              Int
+  action                String
+  previousStatus        TransportEvidenceStatus? @map("previous_status")
+  resultingStatus       TransportEvidenceStatus  @map("resulting_status")
+  previousVersion       Int                      @map("previous_version")
+  version               Int
+  actorKind             String                   @map("actor_kind")
+  actorId               String                   @map("actor_id")
+  authorizationRevision String                   @map("authorization_revision")
+  policyVersion         String                   @map("policy_version")
+  recordedAt            DateTime                 @map("recorded_at")
+  evidence              TransportEvidence        @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+
+  @@unique([evidenceId, sequence])
+  @@index([evidenceId, recordedAt])
+  @@map("transport_evidence_audits")
+}
+
+model TransportEvidenceReceipt {
+  id               String            @id @default(cuid())
+  evidenceId       String            @map("evidence_id")
+  actorKind        String            @map("actor_kind")
+  actorId          String            @map("actor_id")
+  operation        String
+  idempotencyKey   String            @map("idempotency_key")
+  canonicalRequest String            @map("canonical_request") @db.Text
+  result           Json
+  createdAt        DateTime          @default(now()) @map("created_at")
+  evidence         TransportEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict)
+
+  @@unique([actorKind, actorId, operation, idempotencyKey])
+  @@index([evidenceId, operation, createdAt])
+  @@map("transport_evidence_receipts")
+}
+
+model TransportTrackingEvent {
+  id             String                 @id
+  bookingId      String                 @map("booking_id")
+  tripId         String                 @map("trip_id")
+  providerId     String                 @map("provider_id")
+  customerId     String                 @map("customer_id")
+  sequence       Int
+  status         String
+  previousStatus String?                @map("previous_status")
+  visibility     String
+  actorKind      String                 @map("actor_kind")
+  actorId        String                 @map("actor_id")
+  eventAt        DateTime               @map("event_at")
+  recordedAt     DateTime               @map("recorded_at")
+  booking        TransportBookingRecord @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  trip           TransportTrip          @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  provider       ProviderProfile        @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  customer       User                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@unique([tripId, sequence])
+  @@index([bookingId, recordedAt])
+  @@index([providerId, status, recordedAt])
+  @@map("transport_tracking_events")
+}
+
+model TransportTrackingReceipt {
+  id               String        @id @default(cuid())
+  tripId           String        @map("trip_id")
+  actorKind        String        @map("actor_kind")
+  actorId          String        @map("actor_id")
+  operation        String
+  idempotencyKey   String        @map("idempotency_key")
+  canonicalRequest String        @map("canonical_request") @db.Text
+  result           Json
+  createdAt        DateTime      @default(now()) @map("created_at")
+  trip             TransportTrip @relation("trackingReceiptTrip", fields: [tripId], references: [id], onDelete: Restrict)
+
+  @@unique([actorKind, actorId, operation, idempotencyKey])
+  @@index([tripId, operation, createdAt])
+  @@map("transport_tracking_receipts")
+}
+
+model TransportQuoteRecord {
+ paymentRecord TransportPaymentRecord?
+ codCollection TransportCodCollectionRecord?
+  id                  String                 @id
+  bookingId           String                 @map("booking_id")
+  customerId          String                 @map("customer_id")
+  providerId          String?                @map("provider_id")
+  goodsCategory       String                 @map("goods_category")
+  vehicleCategory     String                 @map("vehicle_category")
+  distanceKm          String                 @map("distance_km")
+  weightKg            String                 @map("weight_kg")
+  policyVersion       String                 @map("policy_version")
+  policyRevision      String                 @map("policy_revision")
+  calculationRevision String                 @map("calculation_revision")
+  version             Int
+  status              String
+  requestedAt         DateTime               @map("requested_at")
+  expiresAt           DateTime               @map("expires_at")
+  estimate            Json?
+  providerProposal    Json?                  @map("provider_proposal")
+  approvedProposal    Json?                  @map("approved_proposal")
+  acceptedSnapshot    Json?                  @map("accepted_snapshot")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+  booking             TransportBookingRecord @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  customer            User                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  provider            ProviderProfile?       @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  audits              TransportQuoteAudit[]
+
+  @@index([bookingId, status, updatedAt])
+  @@index([customerId, status, updatedAt])
+  @@index([providerId, status, updatedAt])
+  @@map("transport_quote_records")
+}
+
+model TransportQuoteAudit {
+  id                    String               @id @default(cuid())
+  quoteId               String               @map("quote_id")
+  sequence              Int
+  action                String
+  previousStatus        String?              @map("previous_status")
+  resultingStatus       String               @map("resulting_status")
+  actorId               String               @map("actor_id")
+  audience              String
+  policyRevision        String               @map("policy_revision")
+  authorizationRevision String               @map("authorization_revision")
+  reason                String?
+  recordedAt            DateTime             @map("recorded_at")
+  quote                 TransportQuoteRecord @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+
+  @@unique([quoteId, sequence])
+  @@index([quoteId, recordedAt])
+  @@map("transport_quote_audits")
+}
+
+model TransportQuoteReceipt {
+  id               String   @id @default(cuid())
+  actorId          String   @map("actor_id")
+  action           String
+  idempotencyKey   String   @map("idempotency_key")
+  canonicalPayload String   @map("canonical_payload") @db.Text
+  result           Json
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([actorId, action, idempotencyKey])
+  @@map("transport_quote_receipts")
+}
+
+model TransportGoodsComplaint {
+  id            String                           @id
+  reference     String                           @unique
+  complainantId String                           @map("complainant_id")
+  category      String
+  description   String                           @db.Text
+  references    Json
+  version       Int
+  status        String
+  policyVersion String                           @map("policy_version")
+  duplicateKey  String?                          @unique @map("duplicate_key")
+  createdAt     DateTime                         @default(now()) @map("created_at")
+  updatedAt     DateTime                         @updatedAt @map("updated_at")
+  complainant   User                             @relation(fields: [complainantId], references: [id], onDelete: Restrict)
+  audits        TransportGoodsComplaintAudit[]
+  receipts      TransportGoodsComplaintReceipt[]
+
+  @@index([complainantId, status, updatedAt])
+  @@map("transport_goods_complaints")
+}
+
+model TransportGoodsComplaintAudit {
+  id                    String                  @id @default(cuid())
+  complaintId           String                  @map("complaint_id")
+  sequence              Int
+  kind                  String
+  actorKind             String                  @map("actor_kind")
+  actorId               String                  @map("actor_id")
+  authorizationRevision String                  @map("authorization_revision")
+  policyVersion         String                  @map("policy_version")
+  payload               Json
+  occurredAt            DateTime                @map("occurred_at")
+  recordedAt            DateTime                @map("recorded_at")
+  complaint             TransportGoodsComplaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+
+  @@unique([complaintId, sequence])
+  @@index([complaintId, recordedAt])
+  @@map("transport_goods_complaint_audits")
+}
+
+model TransportGoodsComplaintReceipt {
+  id               String                  @id @default(cuid())
+  actorKind        String                  @map("actor_kind")
+  actorId          String                  @map("actor_id")
+  operation        String
+  idempotencyKey   String                  @map("idempotency_key")
+  canonicalRequest String                  @map("canonical_request") @db.Text
+  complaintId      String                  @map("complaint_id")
+  resultVersion    Int                     @map("result_version")
+  createdAt        DateTime                @default(now()) @map("created_at")
+  complaint        TransportGoodsComplaint @relation(fields: [complaintId], references: [id], onDelete: Restrict)
+
+  @@unique([actorKind, actorId, operation, idempotencyKey])
+  @@index([complaintId, operation, createdAt])
+  @@map("transport_goods_complaint_receipts")
 }
 
 model ProviderVerificationApplication {
@@ -1345,4 +1979,284 @@ model CommerceReview {
   @@index([productId, createdAt])
   @@index([sellerId, createdAt])
   @@map("commerce_reviews")
+}
+
+model TransportWarehouseHandover {
+  id         String                        @id
+  reference  String                        @unique
+  bookingId  String                        @map("booking_id")
+  tripId     String                        @unique @map("trip_id")
+  shipmentId String?                       @map("shipment_id")
+  providerId String                        @map("provider_id")
+  customerId String                        @map("customer_id")
+  version    Int
+  status     String
+  state      Json
+  updatedAt  DateTime                      @map("updated_at")
+  booking    TransportBookingRecord        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  trip       TransportTrip                 @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  events     TransportWarehouseEvent[]
+  receipts   TransportWarehouseReceipt[]
+  receivings TransportWarehouseReceiving[]
+  outbox     TransportWarehouseOutbox[]
+
+  @@index([providerId, updatedAt])
+  @@map("transport_warehouse_handovers")
+}
+
+model TransportWarehouseEvent {
+  id         String                     @id
+  handoverId String                     @map("handover_id")
+  sequence   Int
+  event      Json
+  handover   TransportWarehouseHandover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+
+  @@unique([handoverId, sequence])
+  @@map("transport_warehouse_events")
+}
+
+model TransportWarehouseReceipt {
+  id             String                     @id @default(cuid())
+  handoverId     String                     @map("handover_id")
+  actorId        String                     @map("actor_id")
+  operation      String
+  idempotencyKey String                     @map("idempotency_key")
+  receipt        Json
+  handover       TransportWarehouseHandover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+
+  @@unique([actorId, operation, idempotencyKey])
+  @@map("transport_warehouse_receipts")
+}
+
+model TransportWarehouseReceiving {
+  id                String                     @id
+  handoverId        String                     @map("handover_id")
+  warehouseId       String                     @map("warehouse_id")
+  inspectionId      String                     @unique @map("inspection_id")
+  storageLocationId String                     @map("storage_location_id")
+  receivedQuantity  Decimal                    @map("received_quantity") @db.Decimal(12, 3)
+  acceptedQuantity  Decimal                    @map("accepted_quantity") @db.Decimal(12, 3)
+  rejectedQuantity  Decimal                    @map("rejected_quantity") @db.Decimal(12, 3)
+  condition         String
+  record            Json
+  handover          TransportWarehouseHandover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+
+  @@unique([handoverId, warehouseId])
+  @@map("transport_warehouse_receivings")
+}
+
+model TransportWarehouseOutbox {
+  id            String                     @id @default(cuid())
+  handoverId    String                     @map("handover_id")
+  sequence      Int
+  template      String
+  policyVersion String                     @map("policy_version")
+  createdAt     DateTime                   @default(now()) @map("created_at")
+  handover      TransportWarehouseHandover @relation(fields: [handoverId], references: [id], onDelete: Restrict)
+
+  @@unique([handoverId, sequence, template])
+  @@map("transport_warehouse_outbox")
+}
+
+model TransportPaymentRecord {
+ customer User @relation("TransportPaymentCustomer",fields:[customerId],references:[id],onDelete:Restrict)
+ provider ProviderProfile @relation(fields:[providerId],references:[id],onDelete:Restrict)
+ booking TransportBookingRecord @relation(fields:[bookingId],references:[id],onDelete:Restrict)
+ quote TransportQuoteRecord @relation(fields:[quoteId],references:[id],onDelete:Restrict)
+ id String @id
+ bookingId String @unique @map("booking_id")
+ quoteId String @unique @map("quote_id")
+ customerId String @map("customer_id")
+ providerId String @map("provider_id")
+ paymentReference String @unique @map("payment_reference")
+ methodCode String @map("method_code")
+ currency String @default("BDT")
+ amount Decimal @db.Decimal(12,2)
+ status String
+ version Int
+ transactionId String? @unique @map("transaction_id")
+ verifiedAt DateTime? @map("verified_at")
+ acceptedSnapshot Json @map("accepted_snapshot")
+ record Json
+ createdAt DateTime @default(now()) @map("created_at")
+ updatedAt DateTime @updatedAt @map("updated_at")
+ transactions TransportPaymentTransaction[]
+ refunds TransportRefundRecord[]
+ @@index([providerId,status])
+ @@index([customerId,createdAt])
+ @@map("transport_payment_records")
+}
+model TransportPaymentTransaction {
+ id String @id
+ paymentId String @unique @map("payment_id")
+ adapter String
+ reference String
+ checkoutUrl String? @map("checkout_url")
+ createdAt DateTime @default(now()) @map("created_at")
+ payment TransportPaymentRecord @relation(fields:[paymentId],references:[id],onDelete:Restrict)
+ @@unique([adapter,reference])
+ @@map("transport_payment_transactions")
+}
+model TransportFinancialVerification {
+ id String @id
+ kind String
+ resourceId String @map("resource_id")
+ adapter String
+ reference String
+ verificationReference String @map("verification_reference")
+ amount Decimal @db.Decimal(12,2)
+ currency String @default("BDT")
+ status String
+ verifiedAt DateTime @map("verified_at")
+ evidence Json
+ @@index([adapter,reference,kind])
+ @@unique([adapter,verificationReference])
+ @@index([resourceId,kind])
+ @@map("transport_financial_verifications")
+}
+model TransportFinanceAudit {
+ id String @id @default(cuid())
+ kind String
+ resourceId String @map("resource_id")
+ sequence Int
+ actorId String @map("actor_id")
+ event Json
+ createdAt DateTime @default(now()) @map("created_at")
+ @@unique([kind,resourceId,sequence])
+ @@map("transport_finance_audits")
+}
+model TransportFinancialReceipt {
+ id String @id @default(cuid())
+ scope String @unique
+ canonical String @db.Text
+ result Json
+ createdAt DateTime @default(now()) @map("created_at")
+ @@map("transport_financial_receipts")
+}
+model TransportCodCollectionRecord {
+ customer User @relation("TransportCodCustomer",fields:[customerId],references:[id],onDelete:Restrict)
+ collector User @relation("TransportCodCollector",fields:[collectorId],references:[id],onDelete:Restrict)
+ provider ProviderProfile @relation(fields:[providerId],references:[id],onDelete:Restrict)
+ booking TransportBookingRecord @relation(fields:[bookingId],references:[id],onDelete:Restrict)
+ quote TransportQuoteRecord @relation(fields:[quoteId],references:[id],onDelete:Restrict)
+ trip TransportTrip @relation(fields:[tripId],references:[id],onDelete:Restrict)
+ id String @id
+ bookingId String @unique @map("booking_id")
+ quoteId String @unique @map("quote_id")
+ tripId String @map("trip_id")
+ customerId String @map("customer_id")
+ providerId String @map("provider_id")
+ collectorId String @map("collector_id")
+ collectionReference String @unique @map("collection_reference")
+ expectedAmount Decimal @db.Decimal(12,2) @map("expected_amount")
+ collectedAmount Decimal @db.Decimal(12,2) @map("collected_amount")
+ commissionAmount Decimal @db.Decimal(12,2) @map("commission_amount")
+ providerPayable Decimal @db.Decimal(12,2) @map("provider_payable")
+ currency String @default("BDT")
+ status String
+ version Int
+ acceptedSnapshot Json @map("accepted_snapshot")
+ record Json
+ collectedAt DateTime @map("collected_at")
+ allocation TransportSettlementAllocation?
+ @@index([providerId,collectedAt])
+ @@map("transport_cod_collection_records")
+}
+model TransportProviderSettlement {
+ provider ProviderProfile @relation(fields:[providerId],references:[id],onDelete:Restrict)
+ id String @id
+ providerId String @map("provider_id")
+ reference String @unique
+ periodStart DateTime @map("period_start")
+ periodEnd DateTime @map("period_end")
+ amount Decimal @db.Decimal(12,2)
+ amountSettled Decimal @db.Decimal(12,2) @map("amount_settled")
+ currency String @default("BDT")
+ status String
+ version Int
+ record Json
+ allocations TransportSettlementAllocation[]
+ @@index([providerId,status])
+ @@map("transport_provider_settlements")
+}
+model TransportSettlementAllocation {
+ id String @id @default(cuid())
+ settlementId String @map("settlement_id")
+ collectionId String @unique @map("collection_id")
+ settlement TransportProviderSettlement @relation(fields:[settlementId],references:[id],onDelete:Restrict)
+ collection TransportCodCollectionRecord @relation(fields:[collectionId],references:[id],onDelete:Restrict)
+ @@map("transport_settlement_allocations")
+}
+model TransportFinanceLedger {
+ policySnapshot Json? @map("policy_snapshot")
+ booking TransportBookingRecord @relation(fields:[bookingId],references:[id],onDelete:Restrict)
+ provider ProviderProfile @relation(fields:[providerId],references:[id],onDelete:Restrict)
+ id String @id @default(cuid())
+ bookingId String @map("booking_id")
+ providerId String @map("provider_id")
+ sourceKey String @unique @map("source_key")
+ kind String
+ amount Decimal @db.Decimal(12,2)
+ currency String @default("BDT")
+ reference String
+ policyRevision String @map("policy_revision")
+ createdAt DateTime @default(now()) @map("created_at")
+ @@index([bookingId,kind])
+ @@index([providerId,kind])
+ @@map("transport_finance_ledger")
+}
+model TransportFinanceReconciliation {
+ id String @id
+ bookingId String @map("booking_id")
+ actorId String @map("actor_id")
+ status String
+ snapshot Json
+ createdAt DateTime @default(now()) @map("created_at")
+ @@index([bookingId,createdAt])
+ @@map("transport_finance_reconciliations")
+}
+model TransportFinanceDiscrepancy {
+ id String @id
+ bookingId String @map("booking_id")
+ reconciliationId String @map("reconciliation_id")
+ status String
+ version Int
+ reason String
+ resolvedAt DateTime? @map("resolved_at")
+ @@index([bookingId,status])
+ @@map("transport_finance_discrepancies")
+}
+model TransportRefundRecord {
+ id String @id
+ paymentId String @unique @map("payment_id")
+ reference String @unique
+ amount Decimal @db.Decimal(12,2)
+ currency String @default("BDT")
+ status String
+ policyRevision String @map("policy_revision")
+ verifiedAt DateTime @map("verified_at")
+ reason String
+ payment TransportPaymentRecord @relation(fields:[paymentId],references:[id],onDelete:Restrict)
+ @@map("transport_refund_records")
+}
+model TransportNotificationIntent {
+ id String @id
+ resourceKind String @map("resource_kind")
+ resourceId String @map("resource_id")
+ bookingId String? @map("booking_id")
+ recipientUserId String @map("recipient_user_id")
+ template String
+ sequence Int
+ policyVersion String @map("policy_version")
+ status String
+ attempts Int @default(0)
+ notificationId String? @map("notification_id")
+ lastErrorCode String? @map("last_error_code")
+ createdAt DateTime @default(now()) @map("created_at")
+ updatedAt DateTime @updatedAt @map("updated_at")
+ recipient User @relation("TransportNotificationRecipient",fields:[recipientUserId],references:[id],onDelete:Restrict)
+ @@unique([recipientUserId,resourceKind,resourceId,template,sequence])
+ @@index([status,createdAt])
+ @@index([bookingId,createdAt])
+ @@map("transport_notification_intents")
 }

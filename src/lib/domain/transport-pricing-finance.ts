@@ -746,10 +746,10 @@ export function projectTransportCodRecord(
     ],
     OPERATIONS: ["transactionReference", "settlementStatus", "discrepancy", "history"],
   } as const;
-  const allowed = new Set(allowlists[audienceGrant.data.audience]);
+  const allowed = new Set<string>(allowlists[audienceGrant.data.audience]);
   const output: Record<string, unknown> = {};
   for (const field of audienceGrant.data.fields)
-    if (allowed.has(field as never)) output[field] = record[field as keyof typeof record];
+    if (allowed.has(field)) output[field] = record[field as keyof typeof record];
   return freezeFinance(output);
 }
 

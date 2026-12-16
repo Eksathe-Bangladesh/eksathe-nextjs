@@ -294,6 +294,10 @@ function freeze<T>(value: T): T {
   return value;
 }
 
+export function validateTransportQuoteSnapshot(input: unknown): TransportQuoteSnapshot {
+  return makeSnapshot(quoteSnapshotSchema.parse(input));
+}
+
 function makeSnapshot(input: {
   quoteId: string;
   policyVersion: string;

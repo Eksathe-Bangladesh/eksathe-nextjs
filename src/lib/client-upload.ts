@@ -23,6 +23,12 @@ type ProviderVerificationDetails = {
     | "WAREHOUSE_PROOF"
     | "OTHER";
 };
+type TransportEvidenceDetails = {
+  purpose: "transport-evidence";
+  bookingId: string;
+  tripId: string;
+  evidenceKind: "PICKUP" | "SIGNATURE" | "PHOTO";
+};
 
 export async function uploadPrivateFile(
   file: File,
@@ -33,24 +39,29 @@ export async function uploadPrivateFile(
     | PaymentReceiptDetails
     | CropDiseasePhotoDetails
     | StorefrontImageDetails
-    | ProviderVerificationDetails,
+    | ProviderVerificationDetails
+    | TransportEvidenceDetails,
 ) {
   const contentType = file.type.toLowerCase();
   const allowed =
-    details.purpose === "listing-image"
-      ? ["image/jpeg", "image/png", "image/webp"].includes(contentType) && file.size <= 5_000_000
-      : details.purpose === "project-document"
-        ? contentType === "application/pdf" && file.size <= 10_000_000
-        : details.purpose === "provider-verification-document"
-          ? ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(contentType) &&
-            file.size <= 10_000_000
-          : details.purpose === "project-photo" ||
-              details.purpose === "crop-disease-photo" ||
-              details.purpose === "provider-storefront-image"
-            ? ["image/jpeg", "image/png", "image/webp"].includes(contentType) &&
-              file.size <= 5_000_000
-            : ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(contentType) &&
-              file.size <= 10_000_000;
+    details.purpose === "transport-evidence"
+      ? ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(contentType) &&
+        file.size <= 10_000_000
+      : details.purpose === "listing-image"
+        ? ["image/jpeg", "image/png", "image/webp"].includes(contentType) && file.size <= 5_000_000
+        : details.purpose === "project-document"
+          ? contentType === "application/pdf" && file.size <= 10_000_000
+          : details.purpose === "provider-verification-document"
+            ? ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(contentType) &&
+              file.size <= 10_000_000
+            : details.purpose === "project-photo" ||
+                details.purpose === "crop-disease-photo" ||
+                details.purpose === "provider-storefront-image"
+              ? ["image/jpeg", "image/png", "image/webp"].includes(contentType) &&
+                file.size <= 5_000_000
+              : ["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(
+                  contentType,
+                ) && file.size <= 10_000_000;
   if (!allowed) throw new Error("invalid-file");
 
   const response = await fetch("/api/uploads/presign", {

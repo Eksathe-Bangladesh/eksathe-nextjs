@@ -1,0 +1,8 @@
+# Generated Next.js build output in any dist-dir variant (.next, .next-<name>)
+.next/
+.next-*/
+.next*/
+
+# Test and coverage artifacts
+test-results/
+coverage/

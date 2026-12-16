@@ -55,7 +55,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "The file details are invalid." }, { status: 400 });
 
   let key: string;
-  if (parsed.data.purpose === "provider-verification-document") {
+  if (parsed.data.purpose === "transport-evidence") {
+    const booking = await prisma.transportBookingRecord.findUnique({
+      where: { id: parsed.data.bookingId },
+      select: {
+        id: true,
+        customerId: true,
+        providerId: true,
+        trips: { where: { id: parsed.data.tripId }, select: { id: true, driverId: true } },
+      },
+    });
+    if (!booking || !booking.trips.length)
+      return NextResponse.json(
+        { error: "Transport evidence booking or trip not found." },
+        { status: 404 },
+      );
+    const trip = booking.trips[0];
+    const association = await prisma.transportDriverAssociation.findFirst({
+      where: {
+        userId: user.id,
+        status: "ACTIVE",
+        providerId: booking.providerId,
+        driverRecordId: trip.driverId,
+      },
+      select: { id: true },
+    });
+    const isDriver = Boolean(association);
+    const isCustomer = booking.customerId === user.id;
+    if (!isDriver && !isCustomer)
+      return NextResponse.json(
+        { error: "Not allowed to attach transport evidence." },
+        { status: 403 },
+      );
+    if (
+      parsed.data.evidenceKind === "PHOTO" &&
+      !["image/jpeg", "image/png", "image/webp"].includes(parsed.data.contentType)
+    )
+      return NextResponse.json(
+        { error: "Invalid transport photo evidence type." },
+        { status: 400 },
+      );
+    key = `transport-evidence/${parsed.data.bookingId}/${parsed.data.tripId}/${user.id}/${parsed.data.evidenceKind.toLowerCase()}/${crypto.randomUUID()}.${extensions[parsed.data.contentType]}`;
+  } else if (parsed.data.purpose === "provider-verification-document") {
     const capabilityKind =
       parsed.data.verificationType === "CONTRACTOR"
         ? "CONSTRUCTION_SERVICE"

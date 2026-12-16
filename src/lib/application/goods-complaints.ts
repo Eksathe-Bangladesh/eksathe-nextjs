@@ -292,7 +292,9 @@ export function createGoodsComplaintService(deps: GoodsComplaintDependencies) {
     if (permissions.fields.includes("status") && latest) output.status = latest.payload.state;
     if (permissions.fields.includes("history")) {
       output.history = history
-        .filter((event) => permissions.historyOperations.includes(event.kind as never))
+        .filter((event) =>
+          permissions.historyOperations.some((operation) => operation === event.kind),
+        )
         .map((event) => {
           const projected: Record<string, unknown> = {
             sequence: event.sequence,

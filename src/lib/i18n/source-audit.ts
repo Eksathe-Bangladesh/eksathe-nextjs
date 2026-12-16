@@ -30,6 +30,7 @@ const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\
  * Runtime-built service/status keys are covered separately by registry parity tests.
  */
 export function translationReferences(source: string): TranslationReference[] {
+  if (!source.includes("next-intl")) return [];
   const ast = parse(source, { sourceType: "module", plugins: ["typescript", "jsx"] });
   const factories = new Set<string>();
   for (const statement of ast.program.body) {
