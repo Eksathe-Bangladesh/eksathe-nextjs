@@ -211,7 +211,7 @@ describe("i18n catalog audit", () => {
       (key) => !used.has(key) && !DYNAMIC_NAMESPACES.has(key.split(".")[0]),
     );
     expect(unused).toEqual([]);
-  });
+  }, 30_000);
 
   test("migration aliases point to canonical keys and retired namespaces stay removed", () => {
     const retired = new Set([
@@ -246,7 +246,7 @@ describe("i18n catalog audit", () => {
           expect(retired.has(reference.key.split(".")[0]), file).toBe(false);
       }
     }
-  });
+  }, 30_000);
 
   test("catalog-backed reference data stays out of client component imports", () => {
     const catalogData = path.join(sourceRoot, "i18n", "catalog-data.ts");

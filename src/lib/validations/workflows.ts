@@ -358,6 +358,14 @@ export const uploadPresignSchema = z
       contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
       sizeBytes: z.number().int().positive().max(5_000_000),
     }),
+    z.strictObject({
+      purpose: z.literal("transport-evidence"),
+      bookingId: requiredText(128),
+      tripId: requiredText(128),
+      evidenceKind: z.enum(["PICKUP", "SIGNATURE", "PHOTO"]),
+      contentType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"]),
+      sizeBytes: z.number().int().positive().max(10_000_000),
+    }),
   ])
   .superRefine((value, context) => {
     if (
